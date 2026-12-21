@@ -1,0 +1,2273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🎄 Christmas Gift Distribution Dashboard 2026 (v8)</title>
+  <!-- v8 (2026-12-21): deletes sent as PUT null (DELETE was not getting through on the office network). v7 (2026-12-21): updated v4 (html5-qrcode) + fresh Firebase check before duplicate/new decision, so undo on another station is honoured on rescan even if the sync event was delayed. Badge must read v8. -->
+  <!-- FIXED v2 (2026-12-19): server-confirmed file add/remove. Removing a file deletes it in Firebase first, verifies it is gone, then updates the screen - so it disappears from every PC and never comes back on refresh. Use this file on ALL PCs. -->
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS for Excel Read/Write -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- QR scanning on mobile and desktop browsers -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: radial-gradient(circle at top, #134e35 0%, #09291c 55%, #051710 100%);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .christmas-font {
+      font-family: 'Mountains of Christmas', cursive;
+    }
+
+    #qr-reader {
+      width: 100%;
+    }
+
+    #qr-reader video {
+      border-radius: 0.75rem;
+    }
+
+    /* Christmas String Lights */
+    .light-rope {
+      display: flex;
+      justify-content: space-around;
+      padding: 0;
+      margin: 0;
+      list-style: none;
+      overflow: hidden;
+      height: 28px;
+      pointer-events: none;
+    }
+
+    .light-rope li {
+      position: relative;
+      width: 12px;
+      height: 18px;
+      border-radius: 50%;
+      margin: 4px 10px 0;
+      animation: flash-1 1.8s infinite alternate;
+    }
+
+    .light-rope li:nth-child(odd) {
+      background: #ff3b3b;
+      box-shadow: 0 3px 16px 3px #ff3b3b;
+    }
+    .light-rope li:nth-child(2n) {
+      background: #facc15;
+      box-shadow: 0 3px 16px 3px #facc15;
+      animation-delay: 0.4s;
+    }
+    .light-rope li:nth-child(3n) {
+      background: #4ade80;
+      box-shadow: 0 3px 16px 3px #4ade80;
+      animation-delay: 0.8s;
+    }
+    .light-rope li:nth-child(4n) {
+      background: #60a5fa;
+      box-shadow: 0 3px 16px 3px #60a5fa;
+      animation-delay: 1.2s;
+    }
+
+    @keyframes flash-1 {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.9); }
+    }
+
+    /* Snowfall Canvas */
+    #snow-canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .main-container {
+      position: relative;
+      z-index: 10;
+    }
+
+    /* Duplicate Alert Pulse */
+    @keyframes dangerPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
+      50% { box-shadow: 0 0 0 22px rgba(220, 38, 38, 0); }
+    }
+
+    .danger-pulse {
+      animation: dangerPulse 1.1s infinite;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 8px; }
+    ::-webkit-scrollbar-thumb { background: #b91c1c; border-radius: 8px; }
+  </style>
+</head>
+<body class="text-slate-800">
+
+  <!-- Snowfall Background -->
+  <canvas id="snow-canvas"></canvas>
+
+  <!-- Christmas Lights Bar -->
+  <ul class="light-rope relative z-20" id="lights-bar"></ul>
+
+  <div class="main-container max-w-7xl mx-auto px-4 pb-12 pt-2">
+
+    <!-- Top Header -->
+    <header class="bg-gradient-to-r from-red-800 via-red-700 to-red-800 border-2 border-amber-400/70 rounded-2xl shadow-2xl p-5 mb-6 text-white">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-3">
+            <span class="text-4xl">🎄</span>
+            <div>
+              <h1 class="christmas-font text-3xl sm:text-4xl tracking-wide text-amber-300 drop-shadow">
+                Christmas Distribution Dashboard 2026
+              </h1>
+              <p class="text-xs sm:text-sm text-red-100">
+                Barcode Attendance &amp; Gift Verification System • 🎅 Merry Christmas!
+                <span class="ml-2 inline-block bg-amber-400 text-red-900 font-bold text-[11px] px-2 py-0.5 rounded-full align-middle">v8 • 2026-12-21</span>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Controls & Sync Status -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <!-- Sync Status Pill -->
+          <button onclick="openSyncModal()" id="sync-status-btn"
+            class="flex items-center gap-2 bg-black/30 hover:bg-black/45 border border-white/25 px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer">
+            <span id="sync-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+            <span id="sync-text">Connecting Sync...</span>
+          </button>
+
+          <!-- Station Name Pill -->
+          <button onclick="changeStationName()"
+            class="flex items-center gap-1.5 bg-white/15 hover:bg-white/25 border border-white/25 px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer">
+            <span>🖥️</span>
+            <span>PC: <strong id="station-name-display">PC-1</strong></span>
+          </button>
+
+          <!-- Sound Toggle -->
+          <button onclick="toggleSound()" id="sound-btn"
+            class="bg-white/15 hover:bg-white/25 border border-white/25 px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer">
+            🔊 Sound ON
+          </button>
+
+          <!-- Update uploaded files -->
+          <button onclick="openFileManager()"
+            class="flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 text-red-950 font-semibold px-3.5 py-2 rounded-xl text-xs sm:text-sm shadow transition cursor-pointer">
+            <span>📂</span> Update Files
+          </button>
+          <input type="file" id="excel-upload" accept=".xlsx,.xls,.csv" multiple class="hidden" onchange="handleExcelUpload(event)" />
+
+          <!-- Export Excel -->
+          <button onclick="exportReport()"
+            class="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3.5 py-2 rounded-xl text-xs sm:text-sm shadow transition cursor-pointer">
+            <span>📥</span> Export Report
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Stats Cards -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div class="bg-white/95 rounded-2xl p-4 shadow-lg border-b-4 border-slate-600">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-slate-500 uppercase">Total Employees</span>
+          <span class="text-xl">👥</span>
+        </div>
+        <div class="text-3xl font-bold text-slate-800 mt-1" id="stat-total">0</div>
+        <div class="text-xs text-slate-500 mt-1">මුළු සේවක සංඛ්‍යාව</div>
+      </div>
+
+      <div class="bg-white/95 rounded-2xl p-4 shadow-lg border-b-4 border-emerald-600">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-emerald-700 uppercase">Collected / Scanned</span>
+          <span class="text-xl">🎁</span>
+        </div>
+        <div class="flex items-baseline gap-2 mt-1">
+          <span class="text-3xl font-bold text-emerald-700" id="stat-collected">0</span>
+          <span class="text-sm font-semibold text-emerald-600" id="stat-percent">(0%)</span>
+        </div>
+        <div class="text-xs text-slate-500 mt-1">ලබාගත් පිරිස</div>
+      </div>
+
+      <div class="bg-white/95 rounded-2xl p-4 shadow-lg border-b-4 border-amber-500">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-amber-700 uppercase">Remaining</span>
+          <span class="text-xl">⏳</span>
+        </div>
+        <div class="text-3xl font-bold text-amber-600 mt-1" id="stat-pending">0</div>
+        <div class="text-xs text-slate-500 mt-1">ලබාගැනීමට ඉතිරි</div>
+      </div>
+
+      <div class="bg-white/95 rounded-2xl p-4 shadow-lg border-b-4 border-red-600">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-red-700 uppercase">Duplicate Alerts</span>
+          <span class="text-xl">🚨</span>
+        </div>
+        <div class="text-3xl font-bold text-red-600 mt-1" id="stat-duplicates">0</div>
+        <div class="text-xs text-slate-500 mt-1">නැවත ගැනීමට උත්සාහ කළ වාර</div>
+      </div>
+    </div>
+
+    <!-- GP_Name Breakdown Bar -->
+    <div id="gp-breakdown-container" class="hidden bg-white/95 rounded-2xl p-3.5 mb-6 shadow-lg flex flex-wrap items-center gap-3">
+      <span class="text-xs font-bold text-slate-600 uppercase tracking-wider">🎄 Group Summary (GP_Name):</span>
+      <div id="gp-pills" class="flex flex-wrap gap-2"></div>
+    </div>
+
+    <!-- Scanner & Live Result Section -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6">
+
+      <!-- Left: Barcode Scanner Box -->
+      <div class="lg:col-span-5 bg-white/95 rounded-2xl p-6 shadow-xl border-2 border-amber-400 flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-lg font-bold text-red-800 flex items-center gap-2">
+              <span>🔫</span> Barcode Scanner
+            </h2>
+            <label class="flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none">
+              <input type="checkbox" id="autofocus-toggle" checked class="accent-red-700 w-4 h-4" />
+              Auto-Focus
+            </label>
+          </div>
+
+          <p class="text-xs text-slate-500 mb-3">
+            බාර්කෝඩ් එක Scan කරන්න හෝ <strong>Emp No</strong> එක Type කර Enter ඔබන්න.
+          </p>
+
+          <form onsubmit="handleScanSubmit(event)" class="space-y-3">
+            <div class="relative">
+              <input type="text" id="barcode-input" autocomplete="off" autofocus
+                placeholder="Scan Emp No here (e.g. 13456)..."
+                class="w-full text-xl sm:text-2xl font-bold tracking-wider text-center py-4 px-4 rounded-xl border-2 border-red-300 focus:border-red-600 focus:ring-4 focus:ring-red-100 outline-none transition bg-red-50/40 text-slate-800" />
+            </div>
+            <button type="button" onclick="openQrScanner()"
+              class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-3 rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+              <span>📷</span> Scan QR with Phone Camera
+            </button>
+            <button type="submit"
+              class="w-full bg-gradient-to-r from-red-700 to-red-600 hover:from-red-800 hover:to-red-700 text-white font-bold py-3 rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+              <span>✅</span> Check &amp; Record Scan
+            </button>
+          </form>
+        </div>
+
+      </div>
+
+      <!-- Right: Live Scan Result Display -->
+      <div class="lg:col-span-7 bg-white/95 rounded-2xl p-6 shadow-xl border-2 border-emerald-500/40 flex flex-col justify-center min-h-[260px]" id="result-panel">
+        <div class="text-center text-slate-400 py-8">
+          <div class="text-5xl mb-3">🎅🎁</div>
+          <h3 class="text-lg font-semibold text-slate-600">Ready to Scan!</h3>
+          <p class="text-sm text-slate-400 mt-1">
+            Excel ෆයිල් එක Upload කර Barcode එක Scan කරන්න.
+          </p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Employee Data Table & Filters -->
+    <div class="bg-white/95 rounded-2xl shadow-xl p-5 border border-slate-200">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+        <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+          <span>📋</span> Employee List &amp; Status
+        </h2>
+
+        <!-- Filters -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <input type="text" id="search-input" oninput="renderTable()"
+            placeholder="🔍 Search Emp No or Name..."
+            class="px-3 py-2 text-sm border border-slate-300 rounded-xl focus:border-emerald-600 outline-none w-52" />
+
+          <select id="filter-gp" onchange="renderTable()"
+            class="px-3 py-2 text-sm border border-slate-300 rounded-xl focus:border-emerald-600 outline-none bg-white">
+            <option value="ALL">All GP_Name</option>
+          </select>
+
+          <select id="filter-section" onchange="renderTable()"
+            class="px-3 py-2 text-sm border border-slate-300 rounded-xl focus:border-emerald-600 outline-none bg-white">
+            <option value="ALL">All Sub Sections</option>
+          </select>
+
+          <select id="filter-status" onchange="renderTable()"
+            class="px-3 py-2 text-sm border border-slate-300 rounded-xl focus:border-emerald-600 outline-none bg-white">
+            <option value="COLLECTED" selected>✅ Collected Only</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto rounded-xl border border-slate-200 max-h-[480px]">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead class="bg-red-800 text-white sticky top-0 z-10">
+            <tr>
+              <th class="p-3 font-semibold">NO</th>
+              <th class="p-3 font-semibold">Emp No</th>
+              <th class="p-3 font-semibold">Calling Name</th>
+              <th class="p-3 font-semibold">Full Name (NIC)</th>
+              <th class="p-3 font-semibold">Sub Section</th>
+              <th class="p-3 font-semibold">GP_Name</th>
+              <th class="p-3 font-semibold">Joined Date</th>
+              <th class="p-3 font-semibold">Status</th>
+              <th class="p-3 font-semibold text-center">Action</th>
+            </tr>
+          </thead>
+          <tbody id="employee-table-body" class="divide-y divide-slate-200">
+            <tr>
+              <td colspan="9" class="text-center py-10 text-slate-400">
+                No data loaded yet. Please upload your Excel file above.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="mt-2 text-xs text-slate-500 flex justify-between items-center">
+        <span id="table-count-info">Showing 0 records</span>
+        <span>Tip: Scan input automatically refocuses after actions.</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- QR CAMERA MODAL -->
+  <div id="qr-camera-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-5 shadow-2xl border-2 border-emerald-600 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xl font-bold text-slate-800">📷 Scan Employee QR</h2>
+        <button type="button" onclick="closeQrScanner()" aria-label="Close QR scanner"
+          class="text-slate-400 hover:text-slate-700 text-2xl font-bold cursor-pointer">&times;</button>
+      </div>
+      <div id="qr-reader" class="overflow-hidden rounded-xl bg-slate-950"></div>
+      <p id="qr-camera-status" class="text-sm text-slate-600 mt-3" role="status" aria-live="polite">
+        Camera starts after you allow permission.
+      </p>
+      <p class="text-xs text-slate-500 mt-2">QR code eke Emp No eka witharak (e.g. 13456) thiyenna ona; scan kalama record wenawa.</p>
+      <div class="flex justify-end mt-4">
+        <button type="button" onclick="closeQrScanner()"
+          class="px-5 py-2 rounded-xl text-sm font-semibold bg-slate-700 hover:bg-slate-800 text-white shadow cursor-pointer">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DUPLICATE ALERT MODAL -->
+  <div id="duplicate-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white border-4 border-red-600 rounded-3xl max-w-lg w-full p-6 text-center shadow-2xl danger-pulse">
+      <div class="w-20 h-20 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto text-5xl mb-3">
+        🚨
+      </div>
+      <h2 class="text-2xl sm:text-3xl font-extrabold text-red-700">
+        ALREADY COLLECTED!
+      </h2>
+      <p class="text-base sm:text-lg font-bold text-red-600 mt-1">
+        මෙම සේවකයා කලින් ලබාගෙන ඇත!
+      </p>
+
+      <div id="dup-details" class="bg-red-50 border border-red-200 rounded-2xl p-4 my-4 text-left space-y-1.5 text-sm">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-2">
+        <button onclick="undoDuplicateCollection()"
+          class="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-bold py-3.5 rounded-xl text-sm shadow-lg transition cursor-pointer">
+          Undo (Password Required)
+        </button>
+        <button onclick="closeDuplicateModal()"
+          class="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-3.5 rounded-xl text-sm shadow-lg transition cursor-pointer">
+          OK, UNDERSTOOD (Close / ESC)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- UNDO COLLECTION MODAL -->
+  <div id="undo-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-500">
+      <h2 class="text-xl font-bold text-slate-800 mb-2">Undo Collection</h2>
+      <p class="text-sm text-slate-600 mb-4">Enter the password to change this employee's status back to Pending.</p>
+      <form onsubmit="submitUndo(event)" class="space-y-3">
+        <input type="password" id="undo-password" autocomplete="off" required
+          placeholder="Password"
+          class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-amber-500 outline-none" />
+        <p id="undo-error" class="hidden text-sm text-red-600" role="alert"></p>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="closeUndoModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer">Cancel</button>
+          <button type="submit" class="px-5 py-2 rounded-xl text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white shadow cursor-pointer">Submit</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- UPLOADED FILES MANAGER -->
+  <div id="file-manager-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border-2 border-amber-500 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xl font-bold text-slate-800">Update Files</h2>
+        <button onclick="closeFileManager()" class="text-slate-400 hover:text-slate-700 text-2xl font-bold cursor-pointer">&times;</button>
+      </div>
+      <form id="file-manager-password-form" onsubmit="unlockFileManager(event)" class="space-y-3">
+        <p class="text-sm text-slate-600">Enter the password to add or remove uploaded files.</p>
+        <input type="password" id="file-manager-password" autocomplete="off" required
+          placeholder="Password"
+          class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-amber-500 outline-none" />
+        <p id="file-manager-error" class="hidden text-sm text-red-600" role="alert"></p>
+        <div class="flex justify-end">
+          <button type="submit" class="px-5 py-2 rounded-xl text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white shadow cursor-pointer">Unlock</button>
+        </div>
+      </form>
+      <div id="file-manager-content" class="hidden mt-4">
+        <button onclick="document.getElementById('excel-upload').click()"
+          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-sm shadow cursor-pointer">
+          Add Excel/CSV Files
+        </button>
+        <p class="text-xs text-slate-500 mt-2">Files Firebase eke save wenne. Methanin file ekak Remove kalama eka Firebase eken delete wela <strong>okkoma PC walin</strong> ain wenawa. Refresh kalath aye enne na.</p>
+        <p id="file-manager-status" class="text-sm text-slate-600 mt-3" role="status"></p>
+        <div id="uploaded-files-list" class="mt-3 space-y-2"></div>
+      </div>
+      <div class="flex justify-end mt-4">
+        <button onclick="closeFileManager()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MULTI-PC SYNC SETTINGS MODAL -->
+  <div id="sync-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border-2 border-emerald-600">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xl font-bold text-slate-800 flex items-center gap-2">
+          <span>🌐</span> Multi-PC Real-Time Sync Setup
+        </h2>
+        <button onclick="closeSyncModal()" class="text-slate-400 hover:text-slate-700 text-2xl font-bold cursor-pointer">&times;</button>
+      </div>
+
+      <p class="text-sm text-slate-600 mb-3">
+        ඔබේ Firebase Realtime Database URL එක දැනටමත් සම්බන්ධ කර ඇත. අවශ්‍ය නම් මෙතනින් වෙනස් කළ හැක.
+      </p>
+
+      <label class="block text-xs font-bold text-slate-700 mb-1">Firebase Realtime Database URL:</label>
+      <input type="url" id="firebase-url-input"
+        placeholder="https://christmas-dashboard-cb698-default-rtdb.firebaseio.com"
+        class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm focus:border-emerald-600 outline-none mb-4" />
+
+      <div class="flex flex-wrap gap-2 justify-end">
+        <button onclick="disconnectSync()" class="px-4 py-2 rounded-xl text-sm font-semibold text-red-600 hover:bg-red-50 cursor-pointer">
+          Disconnect (Local Only)
+        </button>
+        <button onclick="saveSyncSettings()" class="px-5 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow cursor-pointer">
+          Save &amp; Connect
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ඔබේ Firebase Realtime Database URL එක මෙහි ඇතුළත් කර ඇත
+    const DEFAULT_FIREBASE_URL = "https://christmas-dashboard-cb698-default-rtdb.firebaseio.com";
+
+    // State
+    let employees = {};
+    let scans = {};
+    let uploadedFiles = {};
+    let duplicateCount = 0;
+    let soundEnabled = true;
+    let qrScanner = null;
+    let qrScannerRunning = false;
+    let qrScannerStartPromise = null;
+    let qrScanHandling = false;
+    let stationName = localStorage.getItem('xmas_station') || 'PC-1';
+    const storedFirebaseUrl = localStorage.getItem('xmas_firebase_url');
+    let firebaseUrl = storedFirebaseUrl === 'LOCAL_ONLY' ? '' : (storedFirebaseUrl || DEFAULT_FIREBASE_URL);
+    let isScanning = false;
+    let queuedScans = [];
+    let scanEventSource = null;
+    let empEventSource = null;
+    let filesEventSource = null;
+    let undoEmployeeKey = null;
+    let duplicateEmployeeKey = null;
+    let fileManagerUnlocked = false;
+    let fileUpdateRevision = 0;
+    let fileSyncQueue = Promise.resolve();
+    let scanResultRevision = 0;
+    let pendingScanDeletes = new Set();
+    let pendingScanWrites = new Map(); // key -> record not yet confirmed in Firebase
+    let pendingScanWriteSyncs = new Map();
+    let refreshTimer = null;
+    let filtersDirty = true;
+    let reconcileInProgress = false;
+    const MAX_TABLE_ROWS = 200; // rendering 4000 rows per scan hangs the PC; search covers everyone
+    let pendingScanDeleteSyncs = new Map();
+    let liveSyncStreams = { scans: false, files: false };
+    let syncStreamHasError = false;
+    let liveDataLoaded = false;
+    let liveSyncConnectionTimer = null;
+    let syncErrorMessage = 'Sync Error (Check Rules/URL)';
+    let reconcileTimer = null;
+    let syncRetryTimer = null;
+    let fileOperationInProgress = false;
+
+    // Audio Context for Beeps
+    let audioCtx = null;
+    function getAudioContext() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    function playSuccessSound() {
+      if (!soundEnabled) return;
+      try {
+        const ctx = getAudioContext();
+        const notes = [523.25, 659.25, 783.99, 1046.50];
+        notes.forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.18, ctx.currentTime + i * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.08 + 0.25);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + i * 0.08);
+          osc.stop(ctx.currentTime + i * 0.08 + 0.26);
+        });
+      } catch (e) {}
+    }
+
+    function playDuplicateSound() {
+      if (!soundEnabled) return;
+      try {
+        const ctx = getAudioContext();
+        [0, 0.22, 0.44].forEach((delay) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.value = 220;
+          gain.gain.setValueAtTime(0.28, ctx.currentTime + delay);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.18);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + delay);
+          osc.stop(ctx.currentTime + delay + 0.19);
+        });
+      } catch (e) {}
+    }
+
+    function playErrorSound() {
+      if (!soundEnabled) return;
+      try {
+        const ctx = getAudioContext();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.value = 300;
+        gain.gain.setValueAtTime(0.15, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime);
+        osc.stop(ctx.currentTime + 0.31);
+      } catch (e) {}
+    }
+
+    // Helpers
+    function sanitizeKey(empNo) {
+      return String(empNo).trim().replace(/[.#$\[\]\/\s]/g, '_');
+    }
+
+    function normalizeEmpNo(empNo) {
+      const value = String(empNo).trim();
+      return /^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, '') : value;
+    }
+
+    function findEmployeeKeys(empNo) {
+      const exactKey = sanitizeKey(empNo);
+      if (employees[exactKey]) return [exactKey];
+
+      const normalized = normalizeEmpNo(empNo);
+      return Object.entries(employees)
+        .filter(([, emp]) => normalizeEmpNo(emp.empNo) === normalized)
+        .map(([key]) => key);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Initialize UI
+    window.addEventListener('DOMContentLoaded', () => {
+      initLights();
+      initSnowfall();
+      document.getElementById('station-name-display').textContent = stationName;
+
+      if (firebaseUrl) {
+        // Firebase is the single source of truth: drop any cached list from
+        // this PC so a removed file can never reappear from local storage.
+        localStorage.removeItem('xmas_employees');
+        localStorage.removeItem('xmas_files');
+        localStorage.removeItem('xmas_scans');
+        employees = {};
+        scans = {};
+        uploadedFiles = {};
+        refreshAllUI();
+        connectFirebaseSync(firebaseUrl);
+      } else {
+        updateSyncBadge('local');
+        loadFromLocalStorage();
+      }
+
+      // Auto-focus scanner input safely
+      document.addEventListener('click', (e) => {
+        const tag = e.target.tagName;
+        const isModalOpen = !document.getElementById('duplicate-modal').classList.contains('hidden') ||
+                            !document.getElementById('qr-camera-modal').classList.contains('hidden') ||
+                            !document.getElementById('undo-modal').classList.contains('hidden') ||
+                            !document.getElementById('file-manager-modal').classList.contains('hidden') ||
+                            !document.getElementById('sync-modal').classList.contains('hidden');
+        if (!isModalOpen && document.getElementById('autofocus-toggle').checked) {
+          if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'BUTTON' && tag !== 'A' && tag !== 'LABEL') {
+            document.getElementById('barcode-input').focus();
+          }
+        }
+      });
+
+      // If the live stream missed an update (sleeping tab, dropped
+      // connection), re-check Firebase when the PC comes back.
+      window.addEventListener('focus', () => reconcileWithFirebase());
+      window.addEventListener('online', () => reconcileWithFirebase());
+
+      // ESC closes modals
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (!document.getElementById('duplicate-modal').classList.contains('hidden')) {
+            closeDuplicateModal();
+          }
+          if (!document.getElementById('qr-camera-modal').classList.contains('hidden')) {
+            closeQrScanner();
+          }
+          if (!document.getElementById('sync-modal').classList.contains('hidden')) {
+            closeSyncModal();
+          }
+          if (!document.getElementById('undo-modal').classList.contains('hidden')) {
+            closeUndoModal();
+          }
+          if (!document.getElementById('file-manager-modal').classList.contains('hidden')) {
+            closeFileManager();
+          }
+        }
+      });
+    });
+
+    async function openQrScanner() {
+      const modal = document.getElementById('qr-camera-modal');
+      const status = document.getElementById('qr-camera-status');
+      modal.classList.remove('hidden');
+      status.className = 'text-sm text-slate-600 mt-3';
+      status.textContent = 'Starting phone camera...';
+
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        status.className = 'text-sm text-red-600 mt-3';
+        status.textContent = 'Camera access needs a secure HTTPS page and a supported browser.';
+        return;
+      }
+
+      if (typeof Html5Qrcode === 'undefined') {
+        status.className = 'text-sm text-red-600 mt-3';
+        status.textContent = 'QR scanner could not load. Check your internet connection and reload the page.';
+        return;
+      }
+
+      if (qrScanner || qrScannerStartPromise) return;
+
+      qrScanHandling = false;
+      document.getElementById('qr-reader').replaceChildren();
+      const scanner = new Html5Qrcode('qr-reader', false);
+      qrScanner = scanner;
+      const startPromise = scanner.start(
+        { facingMode: 'environment' },
+        {
+          fps: 10,
+          qrbox: (width, height) => {
+            const size = Math.floor(Math.min(width, height) * 0.75);
+            return { width: size, height: size };
+          }
+        },
+        (decodedText) => handleQrScan(decodedText),
+        () => {}
+      ).then(() => {
+        if (qrScanner === scanner) {
+          qrScannerRunning = true;
+          status.textContent = 'Point the back camera at the employee QR code.';
+        }
+      }).catch((error) => {
+        console.error('QR camera could not start:', error);
+        if (qrScanner === scanner) {
+          qrScanner = null;
+          qrScannerRunning = false;
+          document.getElementById('qr-reader').replaceChildren();
+        }
+        status.className = 'text-sm text-red-600 mt-3';
+        status.textContent = `Unable to open the camera: ${error.message || error}. Check camera permission and try again.`;
+      }).finally(() => {
+        qrScannerStartPromise = null;
+      });
+      qrScannerStartPromise = startPromise;
+      await startPromise;
+    }
+
+    async function stopQrScanner() {
+      if (qrScannerStartPromise) await qrScannerStartPromise;
+      const scanner = qrScanner;
+      if (!scanner) return;
+
+      if (qrScannerRunning) {
+        await scanner.stop();
+        qrScannerRunning = false;
+      }
+
+      qrScanner = null;
+      scanner.clear();
+    }
+
+    async function closeQrScanner() {
+      try {
+        await stopQrScanner();
+      } catch (error) {
+        console.error('QR camera could not stop:', error);
+        const status = document.getElementById('qr-camera-status');
+        status.className = 'text-sm text-red-600 mt-3';
+        status.textContent = `Camera could not be stopped: ${error.message || error}. Please close it again.`;
+        return;
+      }
+
+      document.getElementById('qr-camera-modal').classList.add('hidden');
+      qrScanHandling = false;
+      refocusScanner();
+    }
+
+    async function handleQrScan(decodedText) {
+      if (qrScanHandling) return;
+      const employeeNumber = decodedText.trim();
+      if (!employeeNumber) return;
+
+      qrScanHandling = true;
+      document.getElementById('barcode-input').value = employeeNumber;
+      try {
+        await stopQrScanner();
+      } catch (error) {
+        console.error('QR camera could not stop after scanning:', error);
+        qrScanHandling = false;
+        const status = document.getElementById('qr-camera-status');
+        status.className = 'text-sm text-red-600 mt-3';
+        status.textContent = `QR was read, but the camera could not be stopped: ${error.message || error}. Close the scanner to continue.`;
+        return;
+      }
+
+      document.getElementById('qr-camera-modal').classList.add('hidden');
+      qrScanHandling = false;
+      handleScanSubmit(new Event('submit'), employeeNumber);
+    }
+
+    function refocusScanner() {
+      if (document.getElementById('autofocus-toggle').checked) {
+        setTimeout(() => {
+          const inp = document.getElementById('barcode-input');
+          if (inp) inp.focus();
+        }, 50);
+      }
+    }
+
+    // Local Storage Persistence
+    // In sync mode the employee/file/scan lists are NOT cached on this PC.
+    // Caching them is what let a removed file come back after a refresh or
+    // a connection hiccup. Firebase alone decides what the list is.
+    function saveToLocalStorage() {
+      try {
+        if (firebaseUrl) {
+          localStorage.removeItem('xmas_employees');
+          localStorage.removeItem('xmas_scans');
+          localStorage.removeItem('xmas_files');
+        } else {
+          localStorage.setItem('xmas_employees', JSON.stringify(employees));
+          localStorage.setItem('xmas_scans', JSON.stringify(scans));
+          localStorage.setItem('xmas_files', JSON.stringify(uploadedFiles));
+        }
+        localStorage.setItem('xmas_dup_count', String(duplicateCount));
+        localStorage.setItem('xmas_pending_scan_deletes', JSON.stringify(Array.from(pendingScanDeletes)));
+      } catch (e) {
+        console.warn('LocalStorage quota exceeded', e);
+      }
+    }
+
+    function loadFromLocalStorage() {
+      if (firebaseUrl) {
+        // Sync mode: never resurrect a list saved on this PC.
+        employees = {};
+        scans = {};
+        uploadedFiles = {};
+        refreshAllUI();
+        return;
+      }
+      try {
+        const empData = localStorage.getItem('xmas_employees');
+        const scanData = localStorage.getItem('xmas_scans');
+        const filesData = localStorage.getItem('xmas_files');
+        const dupData = localStorage.getItem('xmas_dup_count');
+        const pendingDeletesData = localStorage.getItem('xmas_pending_scan_deletes');
+        if (empData) employees = JSON.parse(empData);
+        if (scanData) scans = JSON.parse(scanData);
+        if (filesData) uploadedFiles = JSON.parse(filesData);
+        if (dupData) duplicateCount = parseInt(dupData, 10) || 0;
+        if (pendingDeletesData) pendingScanDeletes = new Set(JSON.parse(pendingDeletesData));
+      } catch (e) {}
+      refreshAllUI();
+    }
+
+    function mergeFileData(files) {
+      const merged = {};
+      Object.entries(files).forEach(([fileId, fileRecord]) => {
+        Object.entries(fileRecord.employees || {}).forEach(([key, employee]) => {
+          const sources = merged[key] ? merged[key].sourceIds : [];
+          merged[key] = { ...employee, sourceIds: [...sources, fileId] };
+        });
+      });
+      return merged;
+    }
+
+    async function fetchWithTimeout(url, options, timeoutMs) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { cache: 'no-store', ...options, signal: controller.signal });
+      } catch (error) {
+        if (controller.signal.aborted) {
+          throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+        }
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    async function fetchJsonWithTimeout(url, timeoutMs) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(`Firebase request failed (${response.status}).`);
+        return await response.json();
+      } catch (error) {
+        if (controller.signal.aborted) {
+          throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)} seconds.`);
+        }
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    function syncPendingScanDelete(key, statusId) {
+      if (!firebaseUrl || !pendingScanDeletes.has(key)) return Promise.resolve();
+      if (pendingScanDeleteSyncs.has(key)) return pendingScanDeleteSyncs.get(key);
+
+      const request = fetchWithTimeout(
+        `${firebaseUrl}/scans/${encodeURIComponent(key)}.json`,
+        { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: 'null' },
+        15000
+      ).then((response) => {
+        if (!response.ok) throw new Error('Could not update the scan status in Firebase.');
+        if (pendingScanDeletes.has(key)) {
+          pendingScanDeletes.delete(key);
+          delete scans[key];
+          saveToLocalStorage();
+          refreshAllUI();
+        }
+        const status = statusId && document.getElementById(statusId);
+        if (status) {
+          status.textContent = 'Pending status synced with Firebase.';
+          status.className = 'text-xs text-emerald-700 mt-3';
+        }
+      }).catch((error) => {
+        console.error('Undo sync failed:', error);
+        const status = statusId && document.getElementById(statusId);
+        if (status) {
+          status.textContent = `Pending on this device; Firebase sync failed: ${error.message}. It will retry when sync reconnects.`;
+          status.className = 'text-xs text-amber-700 mt-3';
+        }
+      }).finally(() => {
+        pendingScanDeleteSyncs.delete(key);
+      });
+      pendingScanDeleteSyncs.set(key, request);
+      return request;
+    }
+
+    // A scan whose save to Firebase failed (wifi hiccup mid-rush) is kept
+    // here and retried on reconnect/reconcile, instead of vanishing when
+    // the next reconcile reloads the scan list from Firebase.
+    function syncPendingScanWrite(key) {
+      if (!firebaseUrl || !pendingScanWrites.has(key)) return Promise.resolve();
+      if (pendingScanWriteSyncs.has(key)) return pendingScanWriteSyncs.get(key);
+      const record = pendingScanWrites.get(key);
+      const request = fetchWithTimeout(`${firebaseUrl}/scans/${encodeURIComponent(key)}.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(record)
+      }, 5000).then((response) => {
+        if (!response.ok) throw new Error('Could not save this scan to Firebase.');
+        if (pendingScanWrites.get(key) === record) pendingScanWrites.delete(key);
+        scans[key] = record;
+      }).catch((error) => {
+        console.warn('Pending scan save still failing:', error);
+      }).finally(() => {
+        pendingScanWriteSyncs.delete(key);
+      });
+      pendingScanWriteSyncs.set(key, request);
+      return request;
+    }
+
+    // ---------------------------------------------------------------------
+    // File add/remove: SERVER FIRST, screen second.
+    // The old code updated this PC's screen immediately and then re-uploaded
+    // the ENTIRE file list (every employee of every file) in one big PUT.
+    // If that upload timed out or was rejected, this PC looked updated but
+    // Firebase still held the old list - so a refresh, or any other PC,
+    // brought the removed file straight back.
+    // Now each file is its own node in Firebase (/files/<id>). Adding writes
+    // only the new file, removing deletes only that file, and the screen is
+    // updated only after Firebase confirms the change. A stale PC can also
+    // no longer resurrect a deleted file by re-uploading its old whole list.
+    // ---------------------------------------------------------------------
+    function setFileManagerStatus(message, kind) {
+      const status = document.getElementById('file-manager-status');
+      if (!status) return;
+      status.textContent = message;
+      status.className = 'text-sm mt-3 ' + (kind === 'error'
+        ? 'text-red-600 font-semibold'
+        : kind === 'success' ? 'text-emerald-700 font-semibold' : 'text-slate-600');
+    }
+
+    function recomputeEmployeesFromFiles() {
+      filtersDirty = true;
+      employees = mergeFileData(uploadedFiles);
+      Object.keys(scans).forEach((key) => {
+        if (!employees[key]) delete scans[key];
+      });
+      if (!Object.keys(uploadedFiles).length) {
+        employees = {};
+        scans = {};
+      }
+      saveToLocalStorage();
+      refreshAllUI();
+      if (fileManagerUnlocked) renderUploadedFiles();
+    }
+
+    // Apply a Firebase stream event (put/patch) at any path, e.g.
+    // put "/" (whole node), put "/<fileId>" (one file added/removed),
+    // patch "/" with { "<fileId>": null } (one file removed).
+    // The old code only handled put "/" for files, so a single-file
+    // removal never reached the other PCs until they refreshed.
+    function applyTreeEvent(root, path, data, isPatch) {
+      const bad = (s) => s === '__proto__' || s === 'constructor' || s === 'prototype';
+      const segments = String(path || '/').split('/').filter(Boolean)
+        .map((s) => { try { return decodeURIComponent(s); } catch (e) { return s; } });
+      if (segments.some(bad)) return root;
+      if (isPatch) {
+        let result = root || {};
+        Object.entries(data || {}).forEach(([key, value]) => {
+          const childSegments = String(key).split('/').filter(Boolean);
+          result = applyTreeEvent(result, '/' + [...segments, ...childSegments].join('/'), value, false);
+        });
+        return result;
+      }
+      if (!segments.length) return data || {};
+      const result = root || {};
+      let node = result;
+      segments.slice(0, -1).forEach((segment) => {
+        if (!node[segment] || typeof node[segment] !== 'object') node[segment] = {};
+        node = node[segment];
+      });
+      const last = segments[segments.length - 1];
+      if (data === null || data === undefined) delete node[last];
+      else node[last] = data;
+      return result;
+    }
+
+    function applyFilesEvent(path, data, isPatch) {
+      uploadedFiles = applyTreeEvent(uploadedFiles, path, data, isPatch);
+      recomputeEmployeesFromFiles();
+    }
+
+    function applyScansEvent(path, data, isPatch) {
+      const segments = String(path || '/').split('/').filter(Boolean);
+      if (!isPatch && segments.length === 1 && (data === null || data === undefined)) {
+        pendingScanDeletes.delete(segments[0]);
+      }
+      if (isPatch && segments.length === 0) {
+        Object.entries(data || {}).forEach(([key, value]) => {
+          if (value === null) pendingScanDeletes.delete(key);
+        });
+      }
+      scans = applyTreeEvent(scans, path, data, isPatch);
+      pendingScanDeletes.forEach((key) => delete scans[key]);
+      // Pruning scans of removed employees is only needed when the whole
+      // scans node is replaced; doing it for every single scan arriving
+      // from 12 PCs is wasted work. Stats/table/export only ever read
+      // scans for employees still in the list.
+      if (!segments.length && Object.keys(employees).length) {
+        Object.keys(scans).forEach((key) => {
+          if (!employees[key]) delete scans[key];
+        });
+      }
+      saveToLocalStorage();
+      // With 12 PCs scanning, events arrive several times a second.
+      // Coalesce them into one screen refresh instead of re-rendering
+      // the whole table for every single scan.
+      scheduleRefreshAllUI();
+    }
+
+    async function firebaseWrite(path, method, body, timeoutMs) {
+      const response = await fetchWithTimeout(`${firebaseUrl}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      }, timeoutMs || 30000);
+      if (!response.ok) {
+        throw new Error(`Firebase rejected the change (${response.status}). Check the Firebase rules and this PC's internet connection.`);
+      }
+      return response;
+    }
+
+    // Light-weight check: which file IDs does Firebase actually hold now?
+    async function fetchRemoteFileIds() {
+      const data = await fetchJsonWithTimeout(`${firebaseUrl}/files.json?shallow=true`, 15000);
+      return new Set(Object.keys(data || {}));
+    }
+
+    // Old versions also wrote a duplicate employee list to /employees.
+    // Nothing reads it now; delete it so no old list is left sitting in
+    // Firebase. Best effort only - it must never block a file change.
+    function purgeStaleEmployeesNode() {
+      if (!firebaseUrl) return;
+      firebaseWrite('/employees.json', 'PUT', null, 10000).catch(() => {});
+    }
+
+    async function cleanupScanKeys(keys) {
+      const unique = [...new Set(keys)].filter(Boolean);
+      if (!firebaseUrl || !unique.length) return true;
+      try {
+        const body = {};
+        unique.forEach((key) => { body[key] = null; });
+        await firebaseWrite('/scans.json', 'PATCH', body, 30000);
+        return true;
+      } catch (error) {
+        console.error('Scan cleanup failed:', error);
+        return false;
+      }
+    }
+
+    function runFileOperation(operation) {
+      const run = fileSyncQueue.then(operation);
+      fileSyncQueue = run.catch(() => {});
+      return run;
+    }
+
+    function openFileManager() {
+      fileManagerUnlocked = false;
+      document.getElementById('file-manager-password-form').classList.remove('hidden');
+      document.getElementById('file-manager-content').classList.add('hidden');
+      document.getElementById('file-manager-password').value = '';
+      document.getElementById('file-manager-error').classList.add('hidden');
+      setFileManagerStatus('', '');
+      document.getElementById('file-manager-modal').classList.remove('hidden');
+      document.getElementById('file-manager-password').focus();
+    }
+
+    function closeFileManager() {
+      document.getElementById('file-manager-modal').classList.add('hidden');
+      document.getElementById('file-manager-password').value = '';
+      fileManagerUnlocked = false;
+      refocusScanner();
+    }
+
+    function unlockFileManager(event) {
+      event.preventDefault();
+      const password = document.getElementById('file-manager-password');
+      const error = document.getElementById('file-manager-error');
+      if (password.value !== 'Dec$22$') {
+        error.textContent = 'Incorrect password. Files have not been changed.';
+        error.classList.remove('hidden');
+        password.value = '';
+        password.focus();
+        return;
+      }
+      fileManagerUnlocked = true;
+      password.value = '';
+      error.classList.add('hidden');
+      document.getElementById('file-manager-password-form').classList.add('hidden');
+      document.getElementById('file-manager-content').classList.remove('hidden');
+      renderUploadedFiles();
+      const count = Object.keys(uploadedFiles).length;
+      setFileManagerStatus(firebaseUrl
+        ? `${count} file${count === 1 ? '' : 's'} in Firebase (shared by all PCs).`
+        : `${count} file${count === 1 ? '' : 's'} on this PC only (Local Mode - changes will NOT reach other PCs).`,
+        firebaseUrl ? '' : 'error');
+    }
+
+    function renderUploadedFiles() {
+      const list = document.getElementById('uploaded-files-list');
+      const entries = Object.entries(uploadedFiles);
+      if (!entries.length) {
+        list.innerHTML = '<p class="text-sm text-slate-500 text-center py-3">No files uploaded yet.</p>';
+        return;
+      }
+      list.innerHTML = entries.map(([id, record]) => {
+        const employeeCount = Object.keys(record.employees || {}).length;
+        return `<div class="flex items-center justify-between gap-3 border border-slate-200 rounded-xl p-3">
+          <div class="min-w-0"><p class="text-sm font-semibold text-slate-800 break-all">${escapeHtml(record.name)}</p>
+          <p class="text-xs text-slate-500">${employeeCount} employees</p></div>
+          <button onclick="removeUploadedFile(this.dataset.fileId)" data-file-id="${escapeHtml(id)}"
+            class="shrink-0 text-xs font-semibold text-red-600 hover:bg-red-50 px-3 py-2 rounded-lg cursor-pointer">Remove</button>
+        </div>`;
+      }).join('');
+    }
+
+    function readExcelFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error(`Could not read "${file.name}".`));
+        reader.onload = (event) => {
+          try {
+            const workbook = XLSX.read(new Uint8Array(event.target.result), { type: 'array' });
+            const sheetName = workbook.SheetNames.includes('2026') ? '2026' : workbook.SheetNames[0];
+            const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { raw: false, defval: '' });
+            const fileEmployees = {};
+            const employeeOrder = [];
+            rows.forEach((row) => {
+              const normalized = {};
+              Object.keys(row).forEach((key) => {
+                normalized[key.trim().toLowerCase()] = String(row[key]).trim();
+              });
+              const empNo = normalized['emp no'] || normalized['emp_no'] || normalized['empno'] || '';
+              if (!empNo) return;
+              const key = sanitizeKey(empNo);
+              if (!Object.prototype.hasOwnProperty.call(fileEmployees, key)) employeeOrder.push(key);
+              fileEmployees[key] = {
+                no: normalized['no'] || '',
+                empNo,
+                callingName: normalized['calling name'] || '',
+                fullName: normalized['full name as in nic'] || normalized['full name'] || '',
+                subSection: normalized['sub section'] || '',
+                gender: normalized['gender'] || '',
+                joinedDate: normalized['group date of joined'] || '',
+                gpName: normalized['gp_name'] || normalized['gp name'] || ''
+              };
+            });
+            if (!Object.keys(fileEmployees).length) {
+              reject(new Error(`No valid "Emp No" column found in "${file.name}".`));
+              return;
+            }
+            resolve({ name: file.name, employees: fileEmployees, employeeOrder });
+          } catch (error) {
+            reject(error);
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    async function handleExcelUpload(event) {
+      const files = Array.from(event.target.files || []);
+      if (!files.length) return;
+      if (!fileManagerUnlocked) {
+        event.target.value = '';
+        alert('Unlock Update Files with the password before adding files.');
+        return;
+      }
+      setFileManagerStatus(`Reading ${files.length} file${files.length === 1 ? '' : 's'}...`, '');
+      try {
+        const imported = await Promise.all(files.map(readExcelFile));
+        const importedRecords = imported.map((record) => ({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          record
+        }));
+        // Employees who were not in the list before start as Pending.
+        const nextFiles = { ...uploadedFiles };
+        importedRecords.forEach(({ id, record }) => { nextFiles[id] = record; });
+        const nextEmployees = mergeFileData(nextFiles);
+        const freshKeys = Object.keys(nextEmployees).filter((key) => !employees[key]);
+
+        await runFileOperation(async () => {
+          fileOperationInProgress = true;
+          try {
+            if (firebaseUrl) {
+              setFileManagerStatus('Uploading to Firebase (all PCs)...', '');
+              for (const { id, record } of importedRecords) {
+                await firebaseWrite(`/files/${encodeURIComponent(id)}.json`, 'PUT', record, 60000);
+              }
+              const remoteIds = await fetchRemoteFileIds();
+              if (importedRecords.some(({ id }) => !remoteIds.has(id))) {
+                throw new Error('Firebase did not confirm the uploaded file(s).');
+              }
+              purgeStaleEmployeesNode();
+            }
+            importedRecords.forEach(({ id, record }) => { uploadedFiles[id] = record; });
+            employees = mergeFileData(uploadedFiles);
+            freshKeys.forEach((key) => delete scans[key]);
+            saveToLocalStorage();
+            refreshAllUI();
+            renderUploadedFiles();
+            const cleaned = await cleanupScanKeys(freshKeys);
+            setFileManagerStatus(
+              (firebaseUrl
+                ? `Added ${imported.length} file${imported.length === 1 ? '' : 's'} - synced to all PCs.`
+                : `Added ${imported.length} file${imported.length === 1 ? '' : 's'} on this PC only (Local Mode).`) +
+              (cleaned ? '' : ' Old scan cleanup failed - check the connection.'),
+              cleaned ? 'success' : 'error');
+          } catch (error) {
+            console.error(error);
+            setFileManagerStatus(`Upload failed: ${error.message} The list will re-check Firebase now.`, 'error');
+            alert(`Upload failed: ${error.message}`);
+            reconcileWithFirebase();
+          } finally {
+            fileOperationInProgress = false;
+          }
+        });
+      } catch (error) {
+        console.error(error);
+        setFileManagerStatus(`Upload failed: ${error.message}`, 'error');
+      } finally {
+        event.target.value = '';
+        refocusScanner();
+      }
+    }
+
+    async function removeUploadedFile(fileId) {
+      if (!fileManagerUnlocked || !uploadedFiles[fileId]) return;
+      const fileName = uploadedFiles[fileId].name;
+      if (!confirm(`Remove "${fileName}" from ALL PCs?\n\nIt will be deleted in Firebase, so it disappears everywhere and will not come back on refresh.`)) return;
+
+      // Work out who disappears before touching anything (the live stream
+      // may update this screen while the delete is being confirmed).
+      const nextFiles = { ...uploadedFiles };
+      delete nextFiles[fileId];
+      const nextEmployees = mergeFileData(nextFiles);
+      const removedKeys = Object.keys(employees).filter((key) => !nextEmployees[key]);
+      setFileManagerStatus(`Removing "${fileName}" from Firebase (all PCs)...`, '');
+
+      await runFileOperation(async () => {
+        fileOperationInProgress = true;
+        try {
+          if (firebaseUrl) {
+            setFileManagerStatus(`Removing "${fileName}" from Firebase (all PCs)...`, '');
+            await firebaseWrite(`/files/${encodeURIComponent(fileId)}.json`, 'PUT', null, 30000);
+            const remoteIds = await fetchRemoteFileIds();
+            if (remoteIds.has(fileId)) {
+              throw new Error('Firebase still shows this file, so it has NOT been removed.');
+            }
+            purgeStaleEmployeesNode();
+          }
+          delete uploadedFiles[fileId];
+          employees = mergeFileData(uploadedFiles);
+          removedKeys.forEach((key) => delete scans[key]);
+          if (!Object.keys(uploadedFiles).length) {
+            employees = {};
+            scans = {};
+          }
+          saveToLocalStorage();
+          refreshAllUI();
+          renderUploadedFiles();
+          const cleaned = await cleanupScanKeys(removedKeys);
+          setFileManagerStatus(
+            (firebaseUrl
+              ? `Removed "${fileName}" from all PCs. Refresh kalath aye enne na.`
+              : `Removed "${fileName}" on this PC only (Local Mode).`) +
+            (cleaned ? '' : ' Scan cleanup failed - check the connection.'),
+            cleaned ? 'success' : 'error');
+        } catch (error) {
+          console.error(error);
+          // Truthful failure: the file is still in Firebase, so it stays
+          // in the list here too instead of pretending it was removed.
+          setFileManagerStatus(`Remove failed: ${error.message} "${fileName}" is still in the list.`, 'error');
+          alert(`Remove failed: ${error.message}\n\n"${fileName}" has NOT been removed. Check this PC's internet connection and the Firebase rules, then try again.`);
+          renderUploadedFiles();
+          reconcileWithFirebase();
+        } finally {
+          fileOperationInProgress = false;
+        }
+      });
+    }
+
+    // Load Sample Data
+    async function loadSampleData() {
+      const sample = {
+        '13456': { no: '4460', empNo: '13456', callingName: 'Anura', fullName: 'Ranasinghe', subSection: 'Dye House', gender: 'Male', joinedDate: '09/11/2026', gpName: 'Omega 2' },
+        '87656': { no: '4461', empNo: '87656', callingName: 'Namal', fullName: 'Arachchilage', subSection: 'Main Store', gender: 'Male', joinedDate: '09/11/2026', gpName: 'Omega 2' },
+        '12121': { no: '4462', empNo: '12121', callingName: 'Sajith', fullName: 'Arachchilage Dileepa', subSection: 'Finance', gender: 'Male', joinedDate: '09/11/2026', gpName: 'Omega 1' }
+      };
+      const record = {
+        name: 'Sample employee data',
+        employees: JSON.parse(JSON.stringify(sample)),
+        employeeOrder: Object.keys(sample)
+      };
+      if (firebaseUrl) {
+        await firebaseWrite('/files/sample-data.json', 'PUT', record, 30000);
+        const remoteIds = await fetchRemoteFileIds();
+        if (!remoteIds.has('sample-data')) throw new Error('Firebase did not confirm the sample data.');
+        purgeStaleEmployeesNode();
+      }
+      uploadedFiles['sample-data'] = record;
+      recomputeEmployeesFromFiles();
+      refocusScanner();
+    }
+
+    // Handle Barcode Scan
+    async function handleScanSubmit(event, rawOverride) {
+      event.preventDefault();
+      const input = document.getElementById('barcode-input');
+      if (isScanning) {
+        // A scan arriving while the previous one is being checked is
+        // queued, not lost or merged into the next code.
+        const queued = rawOverride !== undefined ? String(rawOverride).trim() : input.value.trim();
+        input.value = '';
+        if (queued) queuedScans.push(queued);
+        return;
+      }
+
+      const rawCode = rawOverride !== undefined ? String(rawOverride).trim() : input.value.trim();
+      input.value = '';
+
+      if (!rawCode) {
+        refocusScanner();
+        return;
+      }
+
+      if (Object.keys(employees).length === 0) {
+        playErrorSound();
+        showResultCard('error', 'No Employee List Loaded!', 'කරුණාකර පළමුව Excel ෆයිල් එක Upload කරන්න.');
+        refocusScanner();
+        return;
+      }
+
+      isScanning = true;
+      try {
+        const matchingKeys = findEmployeeKeys(rawCode);
+        if (matchingKeys.length > 1) {
+          playErrorSound();
+          showResultCard('error', 'Ambiguous Emp No', 'More than one employee has this number when leading zeros are ignored. Please use the exact Emp No.');
+          return;
+        }
+        const key = matchingKeys[0];
+        const emp = employees[key];
+
+        // Ask Firebase for THIS person's current record before deciding.
+        // Undo on another station (or a scan on another station) must be
+        // honoured even if this device missed/delayed the sync event:
+        // without this, rescan after undo wrongly says "already taken",
+        // and a second station can overwrite a scan it had not seen.
+        if (emp && firebaseUrl && !pendingScanDeletes.has(key)) {
+          try {
+            const remoteScan = await fetchJsonWithTimeout(
+              `${firebaseUrl}/scans/${encodeURIComponent(key)}.json`, 3000);
+            if (remoteScan) {
+              scans[key] = remoteScan;
+              pendingScanWrites.delete(key);
+            } else if (!pendingScanWrites.has(key)) {
+              delete scans[key];
+            }
+          } catch (error) {
+            console.warn('Fresh scan check failed, using local view:', error);
+          }
+        }
+
+        if (!emp) {
+          playErrorSound();
+          showResultCard('notfound', rawCode, 'මෙම Emp No එක Excel ලැයිස්තුවේ නොමැත!');
+          return;
+        }
+
+        const pendingDeleteSync = pendingScanDeleteSyncs.get(key);
+        pendingScanDeletes.delete(key);
+        let existingScan = scans[key];
+
+        if (existingScan) {
+          duplicateCount++;
+          saveToLocalStorage();
+          updateStats();
+          playDuplicateSound();
+          showDuplicateAlert(emp, existingScan, key);
+          showResultCard('duplicate', emp, existingScan);
+        } else {
+          const now = new Date();
+          const scanRecord = {
+            empNo: emp.empNo,
+            callingName: emp.callingName,
+            timestamp: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            dateStr: now.toLocaleDateString(),
+            station: stationName
+          };
+
+          scans[key] = scanRecord;
+          if (firebaseUrl) pendingScanWrites.set(key, scanRecord);
+          saveToLocalStorage();
+
+          playSuccessSound();
+          const syncStatusId = `scan-sync-status-${++scanResultRevision}`;
+          showResultCard('success', emp, scanRecord, syncStatusId);
+          const syncStatus = document.getElementById(syncStatusId);
+          refreshAllUI();
+
+          if (firebaseUrl) {
+            Promise.resolve(pendingDeleteSync).catch(() => {}).then(() =>
+              fetchWithTimeout(`${firebaseUrl}/scans/${encodeURIComponent(key)}.json`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(scanRecord)
+              }, 5000)
+            ).then((response) => {
+              if (!response.ok) throw new Error('Could not save this scan to Firebase.');
+              pendingScanDeletes.delete(key);
+              if (pendingScanWrites.get(key) === scanRecord) pendingScanWrites.delete(key);
+              scans[key] = scanRecord;
+              saveToLocalStorage();
+              const status = document.getElementById(syncStatusId);
+              if (status) {
+                status.textContent = 'Scan saved and synced with Firebase.';
+                status.className = 'text-xs text-emerald-700 mt-3';
+              }
+            }).catch((error) => {
+              console.error('Firebase scan save failed:', error);
+              const status = document.getElementById(syncStatusId);
+              if (status) {
+                status.textContent = `Saved on this PC; Firebase sync failed: ${error.message} It will retry automatically - keep this PC online.`;
+                status.className = 'text-xs text-red-600 mt-3';
+              }
+            });
+          } else if (syncStatus) {
+            syncStatus.textContent = 'Scan saved on this device.';
+          }
+        }
+      } catch (err) {
+        console.error(err);
+        playErrorSound();
+        alert('Sync Error: ' + err.message);
+      } finally {
+        isScanning = false;
+        if (queuedScans.length) {
+          const nextCode = queuedScans.shift();
+          setTimeout(() => handleScanSubmit(new Event('submit'), nextCode), 0);
+        }
+        if (document.getElementById('duplicate-modal').classList.contains('hidden')) {
+          refocusScanner();
+        }
+      }
+    }
+
+    // Live Result Card Renderer
+    function showResultCard(type, data1, data2, syncStatusId) {
+      const panel = document.getElementById('result-panel');
+
+      if (type === 'success') {
+        const emp = data1;
+        const scan = data2;
+        panel.className = 'lg:col-span-7 bg-emerald-50 rounded-2xl p-6 shadow-xl border-4 border-emerald-500 flex flex-col justify-center min-h-[260px] transition';
+        panel.innerHTML = `
+          <div class="flex items-start justify-between gap-3 mb-4">
+            <div class="flex items-center gap-3">
+              <span class="text-4xl">✅</span>
+              <div>
+                <span class="inline-block bg-emerald-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                  Verified &amp; Recorded • සාර්ථකයි!
+                </span>
+                <h3 class="text-2xl font-extrabold text-emerald-950 mt-1">${escapeHtml(emp.callingName)}</h3>
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs text-emerald-700 font-semibold">Emp No</div>
+              <div class="text-2xl font-black text-emerald-900">${escapeHtml(emp.empNo)}</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-white/80 rounded-xl p-3.5 text-sm border border-emerald-200">
+            <div><span class="text-xs text-slate-500 block">Full Name (NIC)</span><strong>${escapeHtml(emp.fullName)}</strong></div>
+            <div><span class="text-xs text-slate-500 block">Sub Section</span><strong>${escapeHtml(emp.subSection)}</strong></div>
+            <div><span class="text-xs text-slate-500 block">GP_Name</span><strong class="text-red-700">${escapeHtml(emp.gpName)}</strong></div>
+            <div><span class="text-xs text-slate-500 block">NO / Gender</span><strong>${escapeHtml(emp.no)} (${escapeHtml(emp.gender)})</strong></div>
+            <div><span class="text-xs text-slate-500 block">Joined Date</span><strong>${escapeHtml(emp.joinedDate)}</strong></div>
+            <div><span class="text-xs text-slate-500 block">Scanned By</span><strong>${escapeHtml(scan.station)} @ ${escapeHtml(scan.timestamp)}</strong></div>
+          </div>
+          <p id="${syncStatusId}" class="text-xs text-slate-500 mt-3"></p>
+        `;
+      } else if (type === 'duplicate') {
+        const emp = data1;
+        const scan = data2;
+        panel.className = 'lg:col-span-7 bg-red-50 rounded-2xl p-6 shadow-xl border-4 border-red-600 flex flex-col justify-center min-h-[260px] transition';
+        panel.innerHTML = `
+          <div class="flex items-center gap-3 mb-3">
+            <span class="text-4xl">🚨</span>
+            <div>
+              <span class="inline-block bg-red-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase">
+                Duplicate Scan Blocked!
+              </span>
+              <h3 class="text-xl font-extrabold text-red-800 mt-1">
+                ${escapeHtml(emp.callingName)} (${escapeHtml(emp.empNo)}) - කලින් ලබාගෙන ඇත!
+              </h3>
+            </div>
+          </div>
+          <div class="bg-white rounded-xl p-3.5 border border-red-200 text-sm text-red-900 space-y-1">
+            <p><strong>Full Name:</strong> ${escapeHtml(emp.fullName)}</p>
+            <p><strong>Sub Section / GP:</strong> ${escapeHtml(emp.subSection)} / ${escapeHtml(emp.gpName)}</p>
+            <p><strong>First Collected:</strong> ${escapeHtml(scan.dateStr || '')} at <strong>${escapeHtml(scan.timestamp)}</strong> on <strong>${escapeHtml(scan.station)}</strong></p>
+          </div>
+        `;
+      } else if (type === 'pending') {
+        const emp = data1;
+        panel.className = 'lg:col-span-7 bg-amber-50 rounded-2xl p-6 shadow-xl border-4 border-amber-400 flex flex-col items-center justify-center text-center min-h-[260px] transition';
+        panel.innerHTML = `
+          <div class="text-5xl mb-2">⏳</div>
+          <h3 class="text-xl font-bold text-amber-900">${escapeHtml(emp.callingName)} (${escapeHtml(emp.empNo)})</h3>
+          <p class="text-sm text-amber-800 mt-1">Collection status reset to Pending.</p>
+          <p id="${syncStatusId}" class="text-xs text-slate-500 mt-3"></p>
+        `;
+      } else if (type === 'notfound') {
+        panel.className = 'lg:col-span-7 bg-amber-50 rounded-2xl p-6 shadow-xl border-4 border-amber-500 flex flex-col justify-center items-center text-center min-h-[260px] transition';
+        panel.innerHTML = `
+          <div class="text-5xl mb-2">⚠️</div>
+          <h3 class="text-xl font-bold text-amber-900">Emp No "${escapeHtml(data1)}" Not Found!</h3>
+          <p class="text-sm text-amber-800 mt-1">${escapeHtml(data2)}</p>
+        `;
+      } else {
+        panel.className = 'lg:col-span-7 bg-amber-50 rounded-2xl p-6 shadow-xl border-4 border-amber-500 flex flex-col justify-center items-center text-center min-h-[260px] transition';
+        panel.innerHTML = `
+          <div class="text-5xl mb-2">📂</div>
+          <h3 class="text-xl font-bold text-amber-900">${escapeHtml(data1)}</h3>
+          <p class="text-sm text-amber-800 mt-1">${escapeHtml(data2)}</p>
+        `;
+      }
+    }
+
+    // Duplicate Modal Controls
+    function showDuplicateAlert(emp, scan, key) {
+      duplicateEmployeeKey = key;
+      const details = document.getElementById('dup-details');
+      details.innerHTML = `
+        <div class="flex justify-between border-b border-red-200 pb-1.5">
+          <span class="text-slate-600">Emp No:</span>
+          <strong class="text-red-900 text-base">${escapeHtml(emp.empNo)}</strong>
+        </div>
+        <div class="flex justify-between border-b border-red-200 pb-1.5">
+          <span class="text-slate-600">Name:</span>
+          <strong class="text-slate-900">${escapeHtml(emp.callingName)} (${escapeHtml(emp.fullName)})</strong>
+        </div>
+        <div class="flex justify-between border-b border-red-200 pb-1.5">
+          <span class="text-slate-600">Section / Group:</span>
+          <strong class="text-slate-900">${escapeHtml(emp.subSection)} • ${escapeHtml(emp.gpName)}</strong>
+        </div>
+        <div class="flex justify-between border-b border-red-200 pb-1.5">
+          <span class="text-slate-600">කලින් ගත්තේ (Station):</span>
+          <strong class="text-red-700">${escapeHtml(scan.station)}</strong>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-600">වේලාව (Time):</span>
+          <strong class="text-red-700">${escapeHtml(scan.timestamp)} (${escapeHtml(scan.dateStr || 'Today')})</strong>
+        </div>
+      `;
+      document.getElementById('duplicate-modal').classList.remove('hidden');
+      document.getElementById('barcode-input').blur();
+    }
+
+    function closeDuplicateModal() {
+      document.getElementById('duplicate-modal').classList.add('hidden');
+      duplicateEmployeeKey = null;
+      refocusScanner();
+    }
+
+    function undoDuplicateCollection() {
+      const key = duplicateEmployeeKey;
+      document.getElementById('duplicate-modal').classList.add('hidden');
+      duplicateEmployeeKey = null;
+      if (key) openUndoModal(key);
+    }
+
+    // Refresh Dashboard UI. The GP/section dropdowns only change when
+    // the employee list changes, so rebuilding them on every scan (the
+    // old behaviour) was pure waste during the rush.
+    function refreshAllUI() {
+      if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
+      updateStats();
+      if (filtersDirty) { populateFilters(); filtersDirty = false; }
+      renderTable();
+    }
+
+    function scheduleRefreshAllUI() {
+      if (refreshTimer) return;
+      refreshTimer = setTimeout(() => { refreshTimer = null; refreshAllUI(); }, 350);
+    }
+
+    function updateStats() {
+      const keys = Object.keys(employees);
+      const total = keys.length;
+      let collected = 0;
+      const gpStats = {};
+
+      keys.forEach((k) => {
+        const gp = employees[k].gpName || 'Other';
+        if (!gpStats[gp]) gpStats[gp] = { total: 0, collected: 0 };
+        gpStats[gp].total++;
+
+        if (scans[k]) {
+          collected++;
+          gpStats[gp].collected++;
+        }
+      });
+
+      const pending = total - collected;
+      const percent = total > 0 ? Math.round((collected / total) * 100) : 0;
+
+      document.getElementById('stat-total').textContent = total;
+      document.getElementById('stat-collected').textContent = collected;
+      document.getElementById('stat-percent').textContent = `(${percent}%)`;
+      document.getElementById('stat-pending').textContent = pending;
+      document.getElementById('stat-duplicates').textContent = duplicateCount;
+
+      const gpContainer = document.getElementById('gp-breakdown-container');
+      const gpPills = document.getElementById('gp-pills');
+      const gpNames = Object.keys(gpStats).sort();
+
+      if (gpNames.length > 0) {
+        gpContainer.classList.remove('hidden');
+        gpPills.innerHTML = gpNames.map((gp) => {
+          const st = gpStats[gp];
+          return `
+            <span class="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 text-red-900 text-xs font-semibold px-3 py-1 rounded-full">
+              <span>🎄 ${escapeHtml(gp)}:</span>
+              <span class="text-emerald-700 font-bold">${st.collected}</span>
+              <span class="text-slate-400">/</span>
+              <span>${st.total}</span>
+            </span>
+          `;
+        }).join('');
+      } else {
+        gpContainer.classList.add('hidden');
+      }
+    }
+
+    function populateFilters() {
+      const gpSelect = document.getElementById('filter-gp');
+      const secSelect = document.getElementById('filter-section');
+      const currentGp = gpSelect.value;
+      const currentSec = secSelect.value;
+
+      const gps = new Set();
+      const secs = new Set();
+
+      Object.values(employees).forEach((emp) => {
+        if (emp.gpName) gps.add(emp.gpName);
+        if (emp.subSection) secs.add(emp.subSection);
+      });
+
+      gpSelect.innerHTML = '<option value="ALL">All GP_Name</option>' +
+        Array.from(gps).sort().map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+      secSelect.innerHTML = '<option value="ALL">All Sub Sections</option>' +
+        Array.from(secs).sort().map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
+
+      if (Array.from(gps).includes(currentGp)) gpSelect.value = currentGp;
+      if (Array.from(secs).includes(currentSec)) secSelect.value = currentSec;
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('employee-table-body');
+      const search = document.getElementById('search-input').value.trim().toLowerCase();
+      const gpFilter = document.getElementById('filter-gp').value;
+      const secFilter = document.getElementById('filter-section').value;
+      const statusFilter = document.getElementById('filter-status').value;
+
+      const orderedKeys = [];
+      const seenKeys = new Set();
+      Object.values(uploadedFiles).forEach((fileRecord) => {
+        const fileEmployees = fileRecord && fileRecord.employees ? fileRecord.employees : {};
+        const fileOrder = Array.isArray(fileRecord && fileRecord.employeeOrder)
+          ? fileRecord.employeeOrder
+          : Object.keys(fileEmployees);
+        fileOrder.forEach((key) => {
+          if (employees[key] && !seenKeys.has(key)) {
+            orderedKeys.push(key);
+            seenKeys.add(key);
+          }
+        });
+      });
+      Object.keys(employees).forEach((key) => {
+        if (!seenKeys.has(key)) orderedKeys.push(key);
+      });
+      const entries = orderedKeys.map((key) => [key, employees[key]]);
+      if (entries.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center py-10 text-slate-400">No data loaded yet. Please upload your Excel file above.</td></tr>`;
+        document.getElementById('table-count-info').textContent = 'Showing 0 records';
+        return;
+      }
+
+      const filtered = entries.filter(([key, emp]) => {
+        const isCollected = !!scans[key];
+        if (statusFilter === 'COLLECTED' && !isCollected) return false;
+        if (statusFilter === 'PENDING' && isCollected) return false;
+        if (gpFilter !== 'ALL' && emp.gpName !== gpFilter) return false;
+        if (secFilter !== 'ALL' && emp.subSection !== secFilter) return false;
+
+        if (search) {
+          const hay = `${emp.empNo} ${emp.callingName} ${emp.fullName} ${emp.subSection} ${emp.no}`.toLowerCase();
+          const normalizedSearch = normalizeEmpNo(search);
+          const normalizedEmpNo = normalizeEmpNo(emp.empNo);
+          if (!hay.includes(search) && !(/^\d+$/.test(search) && normalizedEmpNo.includes(normalizedSearch))) return false;
+        }
+        return true;
+      });
+
+      document.getElementById('table-count-info').textContent = filtered.length > MAX_TABLE_ROWS
+        ? `Showing first ${MAX_TABLE_ROWS} of ${filtered.length} records - search Emp No / name to find a person`
+        : `Showing ${filtered.length} of ${entries.length} records`;
+
+      if (filtered.length === 0) {
+        const emptyMessage = statusFilter === 'COLLECTED'
+          ? 'No employees have been scanned yet.'
+          : statusFilter === 'PENDING'
+            ? 'No pending employees found.'
+            : 'No matching employees found.';
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center py-8 text-slate-400">${emptyMessage}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.slice(0, MAX_TABLE_ROWS).map(([key, emp]) => {
+        const scan = scans[key];
+        const statusHtml = scan
+          ? `<span class="inline-flex flex-col bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-1 rounded-lg">
+               <span>✅ Collected</span>
+               <span class="text-[10px] font-normal text-emerald-700">${escapeHtml(scan.station)} • ${escapeHtml(scan.timestamp)}</span>
+             </span>`
+          : `<span class="inline-block bg-amber-100 text-amber-800 text-xs font-semibold px-2.5 py-1 rounded-full">⏳ Pending</span>`;
+
+        const actionBtn = scan
+          ? `<button onclick="openUndoModal(this.dataset.key)" data-key="${escapeHtml(key)}" class="text-xs text-amber-700 hover:underline font-medium cursor-pointer">Undo</button>`
+          : `<button onclick="manualScan('${escapeHtml(emp.empNo)}')" class="text-xs text-emerald-700 hover:underline font-medium cursor-pointer">Mark</button>`;
+
+        return `
+          <tr class="hover:bg-red-50/40 transition ${scan ? 'bg-emerald-50/30' : ''}">
+            <td class="p-3 text-slate-500">${escapeHtml(emp.no)}</td>
+            <td class="p-3 font-bold text-slate-800">${escapeHtml(emp.empNo)}</td>
+            <td class="p-3 font-semibold text-slate-800">${escapeHtml(emp.callingName)}</td>
+            <td class="p-3 text-slate-600">${escapeHtml(emp.fullName)}</td>
+            <td class="p-3 text-slate-600">${escapeHtml(emp.subSection)}</td>
+            <td class="p-3"><span class="bg-slate-100 text-slate-700 text-xs font-semibold px-2 py-0.5 rounded">${escapeHtml(emp.gpName)}</span></td>
+            <td class="p-3 text-slate-500 text-xs">${escapeHtml(emp.joinedDate)}</td>
+            <td class="p-3">${statusHtml}</td>
+            <td class="p-3 text-center">${actionBtn}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // Manual Mark
+    function manualScan(empNo) {
+      const inp = document.getElementById('barcode-input');
+      inp.value = empNo;
+      handleScanSubmit(new Event('submit'));
+    }
+
+    function openUndoModal(key) {
+      undoEmployeeKey = key;
+      document.getElementById('undo-password').value = '';
+      document.getElementById('undo-error').classList.add('hidden');
+      document.getElementById('undo-modal').classList.remove('hidden');
+      document.getElementById('undo-password').focus();
+    }
+
+    function closeUndoModal() {
+      document.getElementById('undo-modal').classList.add('hidden');
+      document.getElementById('undo-password').value = '';
+      undoEmployeeKey = null;
+      refocusScanner();
+    }
+
+    async function submitUndo(event) {
+      event.preventDefault();
+      const passwordInput = document.getElementById('undo-password');
+      const error = document.getElementById('undo-error');
+      if (passwordInput.value !== 'Dec$22$') {
+        error.textContent = 'Incorrect password. The status has not been changed.';
+        error.classList.remove('hidden');
+        passwordInput.value = '';
+        passwordInput.focus();
+        return;
+      }
+
+      const key = undoEmployeeKey;
+      if (!key || !scans[key]) {
+        closeUndoModal();
+        refreshAllUI();
+        return;
+      }
+
+      delete scans[key];
+      pendingScanWrites.delete(key);
+      if (firebaseUrl) pendingScanDeletes.add(key);
+      saveToLocalStorage();
+      closeUndoModal();
+      refreshAllUI();
+      if (employees[key]) {
+        const statusId = `undo-sync-status-${++scanResultRevision}`;
+        showResultCard('pending', employees[key], null, statusId);
+        const status = document.getElementById(statusId);
+        if (firebaseUrl) {
+          if (status) status.textContent = 'Pending saved locally; syncing with Firebase...';
+          syncPendingScanDelete(key, statusId);
+        } else if (status) {
+          status.textContent = 'Pending saved on this device.';
+        }
+      }
+    }
+
+    // Reset & Clear
+    async function clearScansOnly() {
+      if (!confirm('Reset ALL scan statuses to Pending on ALL PCs? (Employee list will remain)')) return;
+      try {
+        if (firebaseUrl) {
+          await firebaseWrite('/scans.json', 'PUT', null, 30000);
+          const remaining = await fetchJsonWithTimeout(`${firebaseUrl}/scans.json?shallow=true`, 15000);
+          if (remaining && Object.keys(remaining).length) {
+            throw new Error('Firebase still shows scan records, so they have NOT been cleared.');
+          }
+        }
+        scans = {};
+        pendingScanDeletes.clear();
+        pendingScanWrites.clear();
+        duplicateCount = 0;
+        saveToLocalStorage();
+        refreshAllUI();
+      } catch (error) {
+        alert(`Clear failed: ${error.message}`);
+      }
+      refocusScanner();
+    }
+
+    async function clearAllData() {
+      if (!confirm('Delete ALL uploaded files and scan records from ALL PCs?')) return;
+      try {
+        if (firebaseUrl) {
+          await firebaseWrite('/files.json', 'PUT', null, 30000);
+          const remoteIds = await fetchRemoteFileIds();
+          if (remoteIds.size) {
+            throw new Error('Firebase still shows uploaded files, so they have NOT been deleted.');
+          }
+          await cleanupScanKeys(Object.keys(scans));
+          purgeStaleEmployeesNode();
+        }
+        employees = {};
+        scans = {};
+        pendingScanDeletes.clear();
+        pendingScanWrites.clear();
+        uploadedFiles = {};
+        duplicateCount = 0;
+        saveToLocalStorage();
+        refreshAllUI();
+        if (fileManagerUnlocked) renderUploadedFiles();
+      } catch (error) {
+        alert(`Delete failed: ${error.message}`);
+        reconcileWithFirebase();
+      }
+      refocusScanner();
+    }
+
+    // Export Excel Report
+    function exportReport() {
+      const keys = Object.keys(employees);
+      if (keys.length === 0) {
+        alert('No data to export!');
+        return;
+      }
+
+      const exportRows = keys.map((k) => {
+        const emp = employees[k];
+        const scan = scans[k];
+        return {
+          'NO': emp.no,
+          'Emp No': emp.empNo,
+          'Calling Name': emp.callingName,
+          'Full name as in NIC': emp.fullName,
+          'Sub Section': emp.subSection,
+          'Gender': emp.gender,
+          'Group Date of Joined': emp.joinedDate,
+          'GP_Name': emp.gpName,
+          'Status': scan ? 'Collected' : 'Pending',
+          'Scanned Time': scan ? `${scan.dateStr || ''} ${scan.timestamp}` : '',
+          'Scanned Station': scan ? scan.station : ''
+        };
+      });
+
+      const ws = XLSX.utils.json_to_sheet(exportRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, '2026_Report');
+      const dateStr = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `Christmas_Distribution_Report_${dateStr}.xlsx`);
+      refocusScanner();
+    }
+
+    // Station & Sound Controls
+    function changeStationName() {
+      const name = prompt('Enter Computer / Station Name (e.g., PC-1, PC-2, Gate-A):', stationName);
+      if (name && name.trim()) {
+        stationName = name.trim();
+        localStorage.setItem('xmas_station', stationName);
+        document.getElementById('station-name-display').textContent = stationName;
+      }
+      refocusScanner();
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('sound-btn').textContent = soundEnabled ? '🔊 Sound ON' : '🔇 Sound OFF';
+      refocusScanner();
+    }
+
+    // =========================================================================
+    // MULTI-PC REAL-TIME SYNC (Firebase RTDB REST + Server-Sent Events)
+    // =========================================================================
+    function openSyncModal() {
+      document.getElementById('firebase-url-input').value = firebaseUrl;
+      document.getElementById('sync-modal').classList.remove('hidden');
+    }
+
+    function closeSyncModal() {
+      document.getElementById('sync-modal').classList.add('hidden');
+      refocusScanner();
+    }
+
+    function saveSyncSettings() {
+      let url = document.getElementById('firebase-url-input').value.trim();
+      if (!url) {
+        disconnectSync();
+        return;
+      }
+      url = url.replace(/\/+$/, '');
+      if (!url.startsWith('https://')) {
+        alert('Please enter a valid https:// Firebase Realtime Database URL');
+        return;
+      }
+      firebaseUrl = url;
+      localStorage.setItem('xmas_firebase_url', firebaseUrl);
+      closeSyncModal();
+      connectFirebaseSync(firebaseUrl);
+    }
+
+    function disconnectSync() {
+      firebaseUrl = '';
+      // Remember the choice: removing the key made the next refresh
+      // silently reconnect to the default Firebase URL.
+      localStorage.setItem('xmas_firebase_url', 'LOCAL_ONLY');
+      clearTimeout(liveSyncConnectionTimer);
+      liveSyncConnectionTimer = null;
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+      clearInterval(reconcileTimer);
+      reconcileTimer = null;
+      liveDataLoaded = false;
+      liveSyncStreams = { scans: false, files: false };
+      syncStreamHasError = false;
+      if (scanEventSource) scanEventSource.close();
+      if (empEventSource) empEventSource.close();
+      if (filesEventSource) filesEventSource.close();
+      saveToLocalStorage();
+      updateSyncBadge('local');
+      closeSyncModal();
+      alert('Local Mode: changes on this PC will NOT reach other PCs.');
+    }
+
+    function updateSyncBadge(status) {
+      const dot = document.getElementById('sync-dot');
+      const text = document.getElementById('sync-text');
+      if (status === 'connected') {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+        text.textContent = 'Multi-PC Live Sync ON';
+      } else if (status === 'error') {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-red-400';
+        text.textContent = syncErrorMessage;
+      } else if (status === 'connecting') {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+        text.textContent = 'Connecting Live Sync...';
+      } else {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+        text.textContent = 'Local Mode (Single PC)';
+      }
+    }
+
+    function updateLiveSyncStatus() {
+      const allStreamsConnected = Object.values(liveSyncStreams).every(Boolean);
+      if (allStreamsConnected) {
+        clearTimeout(liveSyncConnectionTimer);
+        liveSyncConnectionTimer = null;
+        syncStreamHasError = false;
+        updateSyncBadge('connected');
+      } else {
+        updateSyncBadge(syncStreamHasError ? 'error' : liveDataLoaded ? 'connected' : 'connecting');
+      }
+    }
+
+    function scheduleLiveSyncTimeout() {
+      clearTimeout(liveSyncConnectionTimer);
+      liveSyncConnectionTimer = setTimeout(() => {
+        if (!Object.values(liveSyncStreams).every(Boolean)) {
+          syncStreamHasError = true;
+          syncErrorMessage = 'Live Sync Error (Check Network/Rules)';
+          updateLiveSyncStatus();
+        }
+      }, 10000);
+    }
+
+    // Safety net behind the live stream: every 45 seconds (and whenever
+    // this window regains focus / comes back online) compare the file IDs
+    // and scan keys in Firebase with this PC's. If they differ, reload
+    // from Firebase. This guarantees a removal made on another PC shows
+    // up here even if the stream dropped the event.
+    async function reconcileWithFirebase() {
+      if (!firebaseUrl || !liveDataLoaded || fileOperationInProgress || reconcileInProgress) return;
+      reconcileInProgress = true;
+      try {
+        pendingScanDeletes.forEach((key) => syncPendingScanDelete(key));
+        pendingScanWrites.forEach((record, key) => syncPendingScanWrite(key));
+        const [remoteFileIds, remoteScanData] = await Promise.all([
+          fetchRemoteFileIds(),
+          fetchJsonWithTimeout(`${firebaseUrl}/scans.json?shallow=true`, 15000)
+        ]);
+        const localFileIds = new Set(Object.keys(uploadedFiles));
+        const filesChanged = remoteFileIds.size !== localFileIds.size ||
+          [...remoteFileIds].some((id) => !localFileIds.has(id));
+
+        if (filesChanged) {
+          const [remoteFiles, remoteScans] = await Promise.all([
+            fetchJsonWithTimeout(`${firebaseUrl}/files.json`, 30000),
+            fetchJsonWithTimeout(`${firebaseUrl}/scans.json`, 30000)
+          ]);
+          uploadedFiles = remoteFiles || {};
+          scans = remoteScans || {};
+          pendingScanDeletes.forEach((key) => delete scans[key]);
+          pendingScanWrites.forEach((record, key) => { scans[key] = record; });
+          recomputeEmployeesFromFiles();
+          return;
+        }
+
+        // Scans-only difference. During the rush this is usually just a
+        // scan still in flight (ours uploading, or another PC's event
+        // not delivered yet), so wait a moment and re-check before
+        // downloading anything. The old code re-downloaded the ENTIRE
+        // employee list + all scans here, on every PC, mid-rush.
+        const scanDiff = (remoteKeys) => {
+          const localKeys = new Set(Object.keys(scans));
+          const remoteOnly = [...remoteKeys].filter((key) => !localKeys.has(key) && !pendingScanDeletes.has(key));
+          const localOnly = [...localKeys].filter((key) => !remoteKeys.has(key)
+            && !pendingScanDeletes.has(key) && !pendingScanWrites.has(key));
+          return { remoteOnly, localOnly };
+        };
+        let diff = scanDiff(new Set(Object.keys(remoteScanData || {})));
+        if (!diff.remoteOnly.length && !diff.localOnly.length) return;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (!firebaseUrl || fileOperationInProgress) return;
+        const recheck = await fetchJsonWithTimeout(`${firebaseUrl}/scans.json?shallow=true`, 15000);
+        diff = scanDiff(new Set(Object.keys(recheck || {})));
+        if (!diff.remoteOnly.length && !diff.localOnly.length) return;
+
+        // A real missed change (e.g. an undo whose stream event was
+        // lost): reload only the scans, not the employee files.
+        const remoteScans = await fetchJsonWithTimeout(`${firebaseUrl}/scans.json`, 30000);
+        scans = remoteScans || {};
+        pendingScanDeletes.forEach((key) => delete scans[key]);
+        pendingScanWrites.forEach((record, key) => { scans[key] = record; });
+        saveToLocalStorage();
+        refreshAllUI();
+      } catch (error) {
+        console.warn('Reconcile with Firebase failed:', error);
+      } finally {
+        reconcileInProgress = false;
+      }
+    }
+
+    async function connectFirebaseSync(url) {
+      url = url.replace(/\/+$/, '');
+      clearTimeout(liveSyncConnectionTimer);
+      liveSyncConnectionTimer = null;
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+      clearInterval(reconcileTimer);
+      reconcileTimer = null;
+      liveDataLoaded = false;
+      liveSyncStreams = { scans: false, files: false };
+      syncStreamHasError = false;
+      syncErrorMessage = 'Sync Error (Check Rules/URL)';
+      updateSyncBadge('connecting');
+      if (scanEventSource) scanEventSource.close();
+      if (empEventSource) empEventSource.close();
+      if (filesEventSource) filesEventSource.close();
+      // Show nothing rather than this PC's old list while loading.
+      employees = {};
+      scans = {};
+      uploadedFiles = {};
+      refreshAllUI();
+
+      try {
+        const [remoteScans, remoteFiles] = await Promise.all([
+          fetchJsonWithTimeout(`${url}/scans.json`, 30000),
+          fetchJsonWithTimeout(`${url}/files.json`, 30000)
+        ]);
+
+        scans = remoteScans || {};
+        pendingScanDeletes.forEach((key) => delete scans[key]);
+        uploadedFiles = remoteFiles || {};
+        recomputeEmployeesFromFiles();
+        liveDataLoaded = true;
+        syncStreamHasError = false;
+        syncErrorMessage = 'Sync Error (Check Rules/URL)';
+        updateLiveSyncStatus();
+        scheduleLiveSyncTimeout();
+        reconcileTimer = setInterval(reconcileWithFirebase, 45000);
+
+        scanEventSource = new EventSource(`${url}/scans.json`);
+        scanEventSource.addEventListener('open', () => {
+          syncStreamHasError = false;
+          liveSyncStreams.scans = true;
+          updateLiveSyncStatus();
+          if (!Object.values(liveSyncStreams).every(Boolean)) scheduleLiveSyncTimeout();
+          pendingScanDeletes.forEach((key) => syncPendingScanDelete(key));
+          pendingScanWrites.forEach((record, key) => syncPendingScanWrite(key));
+          reconcileWithFirebase();
+        });
+        scanEventSource.addEventListener('error', () => {
+          liveSyncStreams.scans = false;
+          syncStreamHasError = true;
+          syncErrorMessage = 'Live Sync Error (Check Network/Rules)';
+          updateLiveSyncStatus();
+        });
+        scanEventSource.addEventListener('put', (e) => {
+          const payload = JSON.parse(e.data);
+          applyScansEvent(payload.path, payload.data, false);
+        });
+        scanEventSource.addEventListener('patch', (e) => {
+          const payload = JSON.parse(e.data);
+          applyScansEvent(payload.path, payload.data, true);
+        });
+
+        filesEventSource = new EventSource(`${url}/files.json`);
+        filesEventSource.addEventListener('open', () => {
+          syncStreamHasError = false;
+          liveSyncStreams.files = true;
+          updateLiveSyncStatus();
+          if (!Object.values(liveSyncStreams).every(Boolean)) scheduleLiveSyncTimeout();
+          reconcileWithFirebase();
+        });
+        filesEventSource.addEventListener('error', () => {
+          liveSyncStreams.files = false;
+          syncStreamHasError = true;
+          syncErrorMessage = 'Live Sync Error (Check Network/Rules)';
+          updateLiveSyncStatus();
+        });
+        filesEventSource.addEventListener('put', (e) => {
+          const payload = JSON.parse(e.data);
+          applyFilesEvent(payload.path, payload.data, false);
+        });
+        filesEventSource.addEventListener('patch', (e) => {
+          const payload = JSON.parse(e.data);
+          applyFilesEvent(payload.path, payload.data, true);
+        });
+
+      } catch (err) {
+        clearTimeout(liveSyncConnectionTimer);
+        liveSyncConnectionTimer = null;
+        liveDataLoaded = false;
+        console.error('Firebase sync error:', err);
+        syncErrorMessage = err.message.indexOf('timed out') >= 0
+          ? 'Firebase Connection Timeout - Retrying...'
+          : 'Sync Error (Check Rules/URL) - Retrying...';
+        updateSyncBadge('error');
+        // Do NOT fall back to a list saved on this PC: that is exactly how
+        // removed files used to come back. Show empty and keep retrying.
+        employees = {};
+        scans = {};
+        uploadedFiles = {};
+        refreshAllUI();
+        if (firebaseUrl === url) {
+          syncRetryTimer = setTimeout(() => {
+            if (firebaseUrl === url) connectFirebaseSync(url);
+          }, 8000);
+        }
+      }
+    }
+
+    // =========================================================================
+    // CHRISTMAS VISUALS (Lights & Snowfall)
+    // =========================================================================
+    function initLights() {
+      const bar = document.getElementById('lights-bar');
+      const count = Math.ceil(window.innerWidth / 34);
+      let html = '';
+      for (let i = 0; i < count; i++) html += '<li></li>';
+      bar.innerHTML = html;
+    }
+
+    function initSnowfall() {
+      const canvas = document.getElementById('snow-canvas');
+      const ctx = canvas.getContext('2d');
+      let w = canvas.width = window.innerWidth;
+      let h = canvas.height = window.innerHeight;
+
+      window.addEventListener('resize', () => {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+      });
+
+      const flakes = Array.from({ length: 65 }, () => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: Math.random() * 3 + 1.2,
+        d: Math.random() * 1 + 0.4
+      }));
+
+      function draw() {
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.beginPath();
+        flakes.forEach((f) => {
+          ctx.moveTo(f.x, f.y);
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        });
+        ctx.fill();
+
+        flakes.forEach((f) => {
+          f.y += f.d;
+          f.x += Math.sin(f.y * 0.01) * 0.4;
+          if (f.y > h) {
+            f.y = -5;
+            f.x = Math.random() * w;
+          }
+        });
+        requestAnimationFrame(draw);
+      }
+      draw();
+    }
+  </script>
+</body>
+</html>
